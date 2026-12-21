@@ -1,0 +1,87 @@
+name: Build Test APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Capacitor
+        run: npm ci
+
+      - name: Init & Add Android
+        run: |
+          npx cap init "Space Exterminator" "com.exterminator.game" --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure App Name & Landscape Orientation
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          strings_path = Path("android/app/src/main/res/values/strings.xml")
+          strings_xml = strings_path.read_text(encoding="utf-8")
+          strings_xml, count = re.subn(
+              r'(<string name="app_name">).*?(</string>)',
+              r'\g<1>Space Exterminator\g<2>',
+              strings_xml,
+              count=1,
+          )
+          if count == 0:
+              strings_xml = strings_xml.replace(
+                  "</resources>",
+                  '    <string name="app_name">Space Exterminator</string>\n</resources>',
+              )
+          strings_path.write_text(strings_xml, encoding="utf-8")
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          manifest_xml = manifest_path.read_text(encoding="utf-8")
+
+          def set_landscape(match):
+              tag = match.group(0)
+              if "android:screenOrientation=" in tag:
+                  return re.sub(
+                      r'android:screenOrientation="[^"]*"',
+                      'android:screenOrientation="sensorLandscape"',
+                      tag,
+                  )
+              return tag[:-1] + ' android:screenOrientation="sensorLandscape">'
+
+          manifest_xml, activity_count = re.subn(
+              r'<activity\b[^>]*>',
+              set_landscape,
+              manifest_xml,
+              count=1,
+          )
+          assert activity_count == 1, "Main <activity> not found in AndroidManifest.xml"
+          manifest_path.write_text(manifest_xml, encoding="utf-8")
+          EOF
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: space-exterminator-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
