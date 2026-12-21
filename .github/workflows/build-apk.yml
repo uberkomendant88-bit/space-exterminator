@@ -22,7 +22,7 @@ jobs:
           java-version: 21
 
       - name: Install Capacitor
-        run: npm ci
+        run: npm install
 
       - name: Init & Add Android
         run: |
